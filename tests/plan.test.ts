@@ -128,6 +128,8 @@ test("normalizePlan clamps, filters, and sanitizes untrusted values", () => {
   assert.equal(heroText.kind, "text");
   assert.equal(heroText.text, "HELLO WORLD");
   assert.equal(heroText.size, 22);
+  assert.equal(heroText.color, plan.palette.ink);
+  assert.ok(contrastRatio(heroText.color, plan.palette.background[0]) >= 4.5);
   assert.equal(secondText.id, "t2");
   assert.equal(secondText.text, "SECOND");
   assert.equal(secondText.x, 50);
@@ -149,7 +151,8 @@ test("normalizePlan clamps, filters, and sanitizes untrusted values", () => {
   assert.equal(second.target, "star");
   assert.deepEqual(second.x, [0, 10]);
   assert.equal(second.duration, 150);
-  assert.equal(second.start, 6000);
+  assert.equal(second.start, 4850);
+  assert.ok(second.start + second.duration <= 5000);
   assert.equal(second.ease, "inOutSine");
   assert.equal(second.stagger, 0);
 
@@ -221,7 +224,8 @@ test("getTimelineStats accounts for stagger, grouped targets, and auto fades", (
   const defaultPlan = miniPlan({
     motions: [{ target: "a", scale: [0, 1], duration: 300, start: 0, ease: "outExpo", stagger: 0 }],
   });
-  assert.equal(getTimelineStats(defaultPlan).durationMs, 650);
+  // The shortest compiled timeline is bounded by the 850ms backdrop fade.
+  assert.equal(getTimelineStats(defaultPlan).durationMs, 850);
 });
 
 test("formatDuration formats milliseconds and seconds", () => {

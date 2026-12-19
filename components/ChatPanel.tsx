@@ -10,7 +10,7 @@ import {
 } from "react";
 import { ArrowUp, CircleAlert, Play, Sparkles, X } from "lucide-react";
 import { LogoMark } from "@/components/Logo";
-import type { ChatMessage, DirectorStatus, StoredAnimation } from "@/lib/types";
+import type { ChatMessage, DirectorStatus, SendOutcome, StoredAnimation } from "@/lib/types";
 
 const MAX_MESSAGE_LENGTH = 1500;
 
@@ -43,7 +43,7 @@ type ChatPanelProps = {
   onDismissNotice: () => void;
   onDismissError: () => void;
   onSelectAnimation: (id: string) => void;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string) => Promise<SendOutcome>;
 };
 
 export function ChatPanel({
@@ -96,8 +96,8 @@ export function ChatPanel({
     const text = raw.trim();
     if (!text || pending) return;
     setDraft("");
-    const ok = await onSend(text);
-    if (!ok) {
+    const outcome = await onSend(text);
+    if (outcome === "failed") {
       setDraft((current) => (current.length > 0 ? current : text));
     }
     textareaRef.current?.focus();

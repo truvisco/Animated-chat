@@ -4,7 +4,8 @@ import { useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
 import { createDrawable, createTimeline, stagger, type AnimationParams } from "animejs";
 import { RotateCcw } from "lucide-react";
 import { mixHex, rgba, relativeLuminance } from "@/lib/color";
-import { formatDuration, getTimelineStats } from "@/lib/plan";
+import { formatDuration } from "@/lib/plan";
+import { compileTimeline } from "@/lib/timeline";
 import type { AnimationPlan, SceneElement, StoredAnimation } from "@/lib/types";
 
 type StageCanvasProps = {
@@ -158,11 +159,6 @@ function stageStyle(plan: AnimationPlan): CSSProperties {
   } as CSSProperties;
 }
 
-function targetIdsForMotion(target: string, plan: AnimationPlan): string[] {
-  if (target === "*") return plan.elements.map((element) => element.id);
-  return target.split(",").map((id) => id.trim()).filter(Boolean);
-}
-
 export function StageCanvas({
   animation,
   takeNumber,
@@ -171,7 +167,7 @@ export function StageCanvas({
   onReplay,
 }: StageCanvasProps) {
   const plan = animation.plan;
-  const stats = useMemo(() => getTimelineStats(plan), [plan]);
+  const compiled = useMemo(() => compileTimeline(plan), [plan]);
   const canvasRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLSpanElement>(null);
@@ -236,20 +232,17 @@ export function StageCanvas({
     });
 
     if (backdropRef.current) {
-      timeline.add(backdropRef.current, { opacity: [0.35, 1], duration: 850, ease: "outQuad" }, 0);
+      timeline.add(
+        backdropRef.current,
+        { opacity: [0.35, 1], duration: compiled.backdrop.duration, ease: compiled.backdrop.ease },
+        compiled.backdrop.start,
+      );
     }
 
-    const opacityCovered = new Set<string>();
-    for (const motion of plan.motions) {
-      if (motion.opacity) {
-        for (const id of targetIdsForMotion(motion.target, plan)) opacityCovered.add(id);
-      }
-    }
-
-    const sortedMotions = [...plan.motions].sort((a, b) => a.start - b.start);
-    for (const motion of sortedMotions) {
-      const ids = targetIdsForMotion(motion.target, plan);
-      const nodes = ids.map((id) => actorNodes.get(id)).filter((node): node is HTMLElement => Boolean(node));
+    for (const { motion, targets } of compiled.motions) {
+      const nodes = targets
+        .map((id) => actorNodes.get(id))
+        .filter((node): node is HTMLElement => Boolean(node));
       if (nodes.length === 0) continue;
 
       const params: AnimationParams = {
@@ -267,16 +260,15 @@ export function StageCanvas({
       timeline.add(nodes, params, motion.start);
     }
 
-    plan.elements.forEach((element, index) => {
-      if (opacityCovered.has(element.id)) return;
-      const node = actorNodes.get(element.id);
-      if (!node) return;
+    for (const fade of compiled.autoFades) {
+      const node = actorNodes.get(fade.elementId);
+      if (!node) continue;
       timeline.add(
         node,
-        { opacity: [0, element.opacity], duration: 650, ease: "outCubic" },
-        Math.min(650, index * 55),
+        { opacity: [0, fade.opacity], duration: fade.duration, ease: "outCubic" },
+        fade.start,
       );
-    });
+    }
 
     const wavePaths: SVGPathElement[] = [];
     for (const element of plan.elements) {
@@ -284,13 +276,17 @@ export function StageCanvas({
       const node = actorNodes.get(element.id);
       node?.querySelectorAll<SVGPathElement>("path").forEach((path) => wavePaths.push(path));
     }
-    if (wavePaths.length > 0) {
+    if (wavePaths.length > 0 && compiled.waves) {
       const drawables = createDrawable(wavePaths);
-      timeline.add(
-        drawables,
-        { draw: ["0 0", "0 1"], duration: 1500, ease: "inOutSine", delay: stagger(110) },
-        100,
-      );
+      const waveParams: AnimationParams = {
+        draw: ["0 0", "0 1"],
+        duration: compiled.waves.duration,
+        ease: compiled.waves.ease,
+      };
+      if (compiled.waves.stagger > 0 && wavePaths.length > 1) {
+        waveParams.delay = stagger(compiled.waves.stagger);
+      }
+      timeline.add(drawables, waveParams, compiled.waves.start);
     }
 
     if (skipAutoplay) {
@@ -378,11 +374,11 @@ export function StageCanvas({
       <footer className="stage-foot">
         <p className="stage-caption">{plan.caption}</p>
         <div className="stage-specs" title="Rendered live with anime.js">
-          <span>{stats.actorCount} actors</span>
+          <span>{compiled.actorCount} actors</span>
           <span className="dot">·</span>
-          <span>{stats.motionCount} motions</span>
+          <span>{compiled.motionCount} motions</span>
           <span className="dot">·</span>
-          <span>{formatDuration(stats.durationMs)}</span>
+          <span>{formatDuration(compiled.durationMs)}</span>
         </div>
       </footer>
 

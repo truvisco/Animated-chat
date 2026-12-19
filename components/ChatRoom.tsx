@@ -10,6 +10,7 @@ import type {
   ChatPostResponse,
   ChatSnapshot,
   DirectorStatus,
+  SendOutcome,
   StoredAnimation,
 } from "@/lib/types";
 
@@ -133,8 +134,10 @@ export function ChatRoom() {
   }, [loadAttempt]);
 
   const handleSend = useCallback(
-    async (text: string): Promise<boolean> => {
-      if (sendingRef.current) return false;
+    async (text: string): Promise<SendOutcome> => {
+      // A second submit from the same render (double Enter or double click) is
+      // already covered by the in-flight request; do not restore the draft.
+      if (sendingRef.current) return "busy";
       sendingRef.current = true;
       setPending(true);
       setSendError(null);
@@ -171,12 +174,12 @@ export function ChatRoom() {
         setSelectedId(result.animation.id);
         setPlayToken((token) => token + 1);
         setNotice(result.notice ?? null);
-        return true;
+        return "sent";
       } catch (error) {
         setSendError(
           error instanceof Error ? error.message : "The room could not finish that take. Please try again.",
         );
-        return false;
+        return "failed";
       } finally {
         sendingRef.current = false;
         setPendingMessage(null);

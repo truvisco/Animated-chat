@@ -149,3 +149,5 @@ export type ChatPostResponse = {
   director: DirectorStatus;
   notice?: string;
 };
+
+export type SendOutcome = "sent" | "failed" | "busy";

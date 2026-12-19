@@ -1,4 +1,5 @@
 import { contrastRatio, normalizeHex } from "@/lib/color";
+import { compileTimeline, MAX_TIMELINE_MS } from "@/lib/timeline";
 import {
   ALLOWED_EASES,
   SHAPE_KINDS,
@@ -61,12 +62,21 @@ function ensureInkContrast(background: [string, string], ink: string): string {
 
   const light = "#f8f3e7";
   const dark = "#14110e";
-  const candidates = [ink, light, dark];
+  const candidates = [ink, light, dark, "#ffffff", "#000000"];
   let best = ink;
   for (const candidate of candidates) {
     if (worst(candidate) > worst(best)) best = candidate;
   }
   return best;
+}
+
+function ensureReadableText(color: string, palette: Palette): string {
+  const worst = (candidate: string) =>
+    Math.min(
+      contrastRatio(candidate, palette.background[0]),
+      contrastRatio(candidate, palette.background[1]),
+    );
+  return worst(color) >= 4.5 ? color : palette.ink;
 }
 
 export function normalizePalette(raw: unknown): Palette {
@@ -123,8 +133,9 @@ function normalizeElements(raw: unknown, palette: Palette, fallbackTitle: string
     const size =
       kind === "text" ? clamp(rawSize, 5, 22) : clamp(rawSize, 2, 110);
 
-    const color =
+    const requestedColor =
       normalizeHex(entry.color) ?? palette.colors[index % palette.colors.length] ?? DEFAULT_PALETTE.colors[0];
+    const color = kind === "text" ? ensureReadableText(requestedColor, palette) : requestedColor;
     const secondary = normalizeHex(entry.secondary) ?? undefined;
     const opacity = clamp(finiteNumber(entry.opacity) ?? 1, 0.08, 1);
     const rotation = clamp(finiteNumber(entry.rotation) ?? 0, -360, 360);
@@ -209,9 +220,13 @@ function normalizeMotions(raw: unknown, ids: Set<string>): Motion[] {
 
     const rawEase = typeof entry.ease === "string" ? entry.ease.trim() : "";
     const ease: EaseName = SAFE_EASES.has(rawEase) ? (rawEase as EaseName) : "outExpo";
-    const duration = Math.round(clamp(finiteNumber(entry.duration) ?? 800, 150, 4500));
-    const start = Math.round(clamp(finiteNumber(entry.start) ?? 0, 0, 6000));
     const stagger = Math.round(clamp(finiteNumber(entry.stagger) ?? 0, 0, 160));
+    const targetCount = target === "*" ? ids.size : target.split(",").length;
+    const staggerTail = stagger * Math.max(0, targetCount - 1);
+    const maxDuration = Math.min(4500, MAX_TIMELINE_MS - staggerTail);
+    const duration = Math.round(clamp(finiteNumber(entry.duration) ?? 800, 150, maxDuration));
+    const maxStart = Math.max(0, MAX_TIMELINE_MS - duration - staggerTail);
+    const start = Math.round(clamp(finiteNumber(entry.start) ?? 0, 0, Math.min(6000, maxStart)));
 
     motions.push({
       target,
@@ -266,22 +281,11 @@ export function getTimelineStats(plan: AnimationPlan): {
   actorCount: number;
   motionCount: number;
 } {
-  let durationMs = 650; // default fade-in window for actors without opacity motion
-  const actorCount = plan.elements.length;
-  const ids = new Set(plan.elements.map((element) => element.id));
-
-  for (const motion of plan.motions) {
-    let targetCount = 1;
-    if (motion.target === "*") targetCount = actorCount;
-    else targetCount = motion.target.split(",").filter((id) => ids.has(id)).length;
-    const span = motion.start + motion.duration + motion.stagger * Math.max(0, targetCount - 1);
-    durationMs = Math.max(durationMs, span);
-  }
-
+  const compiled = compileTimeline(plan);
   return {
-    durationMs: Math.round(durationMs),
-    actorCount,
-    motionCount: plan.motions.length,
+    durationMs: compiled.durationMs,
+    actorCount: compiled.actorCount,
+    motionCount: compiled.motionCount,
   };
 }
 

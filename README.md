@@ -1,6 +1,6 @@
 # Murmur — a chat room that moves
 
-Murmur is a small chat room for **Studio 07**. Every message you send is read by **Muse**, an AI motion director. Muse writes a short reply and directs a live motion piece for the message using [anime.js](https://animejs.com/). Messages and generated animation plans are stored in PostgreSQL, so the room, its history, and every take survive a reload.
+Murmur is a small chat room for **Studio 07**. Every message you send is read by **Muse**, an AI motion director. Muse writes a short reply and directs a live motion piece for the message using [anime.js](https://animejs.com/). Messages and generated animation plans are stored in PostgreSQL, so the room, its conversation, and its recent takes survive a reload.
 
 ![Murmur](https://img.shields.io/badge/anime.js-5.1-ff5a36) ![Next.js](https://img.shields.io/badge/Next.js-16.5-black) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14%2B-336791)
 
@@ -23,7 +23,7 @@ Murmur is a small chat room for **Studio 07**. Every message you send is read by
 
 ## Quick start
 
-Requirements: Node 20.9+ and Docker (for the bundled local PostgreSQL container), or any PostgreSQL 14+ database.
+Requirements: Node 20.19+ (or 22.9+) and Docker (for the bundled local PostgreSQL container), or any PostgreSQL 14+ database.
 
 ```bash
 npm install
@@ -97,6 +97,7 @@ components/
 lib/
   types.ts            shared types and room constants
   plan.ts             plan normalization, limits, palette contrast
+  timeline.ts         shared timeline compiler (motions, auto-fades, wave draws)
   local-director.ts   deterministic themed director
   ai-director.ts      Baseten prompt, fetch, JSON extraction
   director.ts         live-or-local selection with fallback notice
@@ -113,7 +114,7 @@ scripts/migrate.mjs   schema migration helper
 3. `generateTurn` asks the live provider (when configured) or the local director for `{ reply, plan }`.
 4. `normalizePlan` validates and clamps the plan.
 5. `createTurn` inserts the user message, Muse's message, and the animation plan in one transaction.
-6. The route returns the updated snapshot. On load, `GET /api/chat` returns the last 120 messages and 30 animations.
+6. The route returns the two new messages, the stored animation, the director status, and an optional fallback notice. On load, `GET /api/chat` returns a snapshot with the latest 120 messages and 30 animations.
 
 ### Database schema
 
@@ -126,14 +127,18 @@ scripts/migrate.mjs   schema migration helper
 
 - Up to 14 elements and 2 text elements
 - Up to 28 motions and 4 keyframes per motion
-- Positions 0–100, sizes 4–90, durations 160–1800 ms, starts 0–4000 ms
+- Positions 0–100; shape sizes 2–110 (percent of stage width); text sizes 5–22
+- Motion durations 150–4500 ms and starts 0–6000 ms as input, clamped so every motion finishes within 5000 ms including its stagger
 - Allow-listed shape kinds and easings
-- Background, ink, and accent colors normalized to hex; ink is adjusted when needed to keep readable contrast on every background color
+- Background, ink, and accent colors normalized to hex; ink and text-actor colors are adjusted when needed to keep at least 4.5:1 contrast on every background color
 
-The stage renders shapes as plain React elements inside a clipped canvas and maps plan motions to an anime.js timeline. Elements without explicit motion fade in automatically. The timeline is reverted on unmount or plan change.
+`lib/timeline.ts` compiles a validated plan into the exact anime.js timeline: explicit motions, automatic 650 ms fade-ins for actors without an opacity motion, and wave line draws (1500 ms with stagger). The compiler caps the whole timeline at 5000 ms and is the single source of truth for both playback and the duration shown on the stage. The stage renders shapes as plain React elements inside a clipped canvas and reverts the timeline on unmount or plan change.
 
 ## Notes
 
 - The app runs on port **3040**.
 - `.env.local` is ignored by git. Never commit API keys.
 - Next.js's generated `AGENTS.md` is ignored.
+- On load, the room returns the latest 120 messages and 30 animations; all rows stay in PostgreSQL. Older takes are outside the current room view.
+- `POST /api/chat` accepts only `application/json`, rejects cross-site browser requests (`Sec-Fetch-Site`), and caps request bodies at 16 KiB. The endpoint has no user auth or rate limit; add access control or rate limiting in front of it before a public deployment with a paid AI key.
+- The live Baseten path is covered by mocked tests. Add `BASETEN_API_KEY` and send one message to confirm your model and account respond as expected.

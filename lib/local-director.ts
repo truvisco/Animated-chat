@@ -483,7 +483,6 @@ function driftFrom(
 /* -------------------------------------------------------------------------- */
 
 function buildCelebrate(palette: Palette, word: string, rng: Rng): Recipe {
-  const c = palette.colors;
   const sparkDefs: Array<[string, number, number, number, string]> = [
     ["spark1", 26, 24, 7, swatch(palette, 3)],
     ["spark2", 90, 22, 6, swatch(palette, 1)],
