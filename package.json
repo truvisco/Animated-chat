@@ -1,0 +1,39 @@
+{
+  "name": "animated-chat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A chat room where an AI motion director turns conversation into live anime.js animations.",
+  "scripts": {
+    "dev": "next dev -p 3040",
+    "build": "next build",
+    "start": "next start -p 3040",
+    "typecheck": "tsc --noEmit",
+    "test": "node --env-file-if-exists=.env.local --import tsx --test tests/*.test.ts",
+    "db:start": "docker start animated-chat-postgres >/dev/null 2>&1 || docker run -d --name animated-chat-postgres -e POSTGRES_USER=animated_chat -e POSTGRES_PASSWORD=animated_chat -e POSTGRES_DB=animated_chat -p 127.0.0.1:54329:5432 postgres:17-alpine",
+    "db:stop": "docker stop animated-chat-postgres >/dev/null 2>&1 || true",
+    "db:migrate": "node scripts/migrate.mjs",
+    "setup": "npm run db:start && npm run db:migrate"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "animejs": "^5.1.0",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
