@@ -1,24 +1,25 @@
 import { generateAiTurn } from "@/lib/ai-director";
-import { getDirectorConfig } from "@/lib/director-config";
+import { getDirectorProviders } from "@/lib/director-config";
 import { generateLocalTurn } from "@/lib/local-director";
 import type { DirectorContextMessage, GeneratedTurn } from "@/lib/types";
 
 export async function generateTurn(context: DirectorContextMessage[]): Promise<GeneratedTurn> {
-  const config = getDirectorConfig();
+  const providers = getDirectorProviders();
 
-  if (!config.apiKey) {
-    return generateLocalTurn(context);
+  for (const provider of providers) {
+    try {
+      return await generateAiTurn(context, provider);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[director] Live AI provider ${provider.id} failed; trying next. ${message}`);
+    }
   }
 
-  try {
-    return await generateAiTurn(context);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.warn(`[director] Live AI director failed; using local director. ${message}`);
-    const local = generateLocalTurn(context);
-    return {
-      ...local,
-      notice: "Live AI was unavailable, so Muse composed this take with the local director.",
-    };
-  }
+  const local = generateLocalTurn(context);
+  return {
+    ...local,
+    ...(providers.length > 0
+      ? { notice: "Live AI was unavailable, so Muse composed this take with the local director." }
+      : {}),
+  };
 }

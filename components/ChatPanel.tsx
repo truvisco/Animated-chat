@@ -118,7 +118,7 @@ export function ChatPanel({
   const directorTitle =
     director.mode === "live"
       ? `Live AI director via ${director.provider} (${director.model})`
-      : "Built-in local motion director. Add BASETEN_API_KEY to use live AI.";
+      : "Built-in local motion director.";
 
   return (
     <section className="chat-panel" aria-label={`${roomName} chat`}>

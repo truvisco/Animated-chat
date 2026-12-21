@@ -1,4 +1,4 @@
-import { getDirectorConfig } from "@/lib/director-config";
+import type { DirectorProvider } from "@/lib/director-config";
 import { normalizePlan } from "@/lib/plan";
 import { ALLOWED_EASES, type DirectorContextMessage, type GeneratedTurn } from "@/lib/types";
 
@@ -63,11 +63,15 @@ function buildTranscript(context: DirectorContextMessage[]): string {
     text: message.content.slice(0, 600),
     take: message.role === "assistant" ? message.animationTitle ?? null : undefined,
   }));
+  const latest = recent[recent.length - 1];
+  const latestAuthor = latest?.role === "assistant" ? "Muse" : "You";
   return [
     "Recent room transcript, oldest to newest (JSON):",
     JSON.stringify(transcript),
     "",
-    "Compose the next take for the final message in the transcript. Use the earlier messages and takes as context. Return only the JSON object.",
+    `Latest message to answer (${latestAuthor}): ${JSON.stringify((latest?.content ?? "").slice(0, 600))}`,
+    "",
+    "Compose the next take for this latest message. Use the earlier messages and takes as context. Return only the JSON object.",
   ].join("\n");
 }
 
@@ -90,6 +94,14 @@ function extractContent(payload: unknown): string {
       .join("");
   }
   return "";
+}
+
+function extractModel(payload: unknown, fallback: string): string {
+  if (typeof payload === "object" && payload !== null) {
+    const model = (payload as { model?: unknown }).model;
+    if (typeof model === "string" && model.trim()) return model.trim().slice(0, 120);
+  }
+  return fallback;
 }
 
 function extractJsonObject(text: string): Record<string, unknown> {
@@ -117,26 +129,24 @@ function cleanReply(value: unknown, fallbackTitle: string): string {
 
 async function requestCompletion(
   url: string,
-  apiKey: string,
+  provider: DirectorProvider,
   body: Record<string, unknown>,
 ): Promise<Response> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  // Keyless providers must not receive an Authorization header.
+  if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`;
   return fetch(url, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
+    headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(provider.timeoutMs),
   });
 }
 
-export async function generateAiTurn(context: DirectorContextMessage[]): Promise<GeneratedTurn> {
-  const config = getDirectorConfig();
-  if (!config.apiKey) {
-    throw new Error("No AI provider API key is configured.");
-  }
-
+export async function generateAiTurn(
+  context: DirectorContextMessage[],
+  config: DirectorProvider,
+): Promise<GeneratedTurn> {
   const url = `${config.baseUrl}/chat/completions`;
   const baseBody = {
     model: config.model,
@@ -145,18 +155,18 @@ export async function generateAiTurn(context: DirectorContextMessage[]): Promise
       { role: "user", content: buildTranscript(context) },
     ],
     temperature: 0.9,
-    max_tokens: 2400,
+    max_tokens: config.maxTokens,
   };
 
-  let response = await requestCompletion(url, config.apiKey, {
+  let response = await requestCompletion(url, config, {
     ...baseBody,
     response_format: { type: "json_object" },
   });
 
-  if (response.status === 400) {
+  if (response.status === 400 || response.status === 422) {
     // Some OpenAI-compatible models reject json_object mode or temperature.
     // Retry once without optional parameters before falling back.
-    response = await requestCompletion(url, config.apiKey, {
+    response = await requestCompletion(url, config, {
       model: config.model,
       messages: baseBody.messages,
       max_tokens: baseBody.max_tokens,
@@ -169,6 +179,7 @@ export async function generateAiTurn(context: DirectorContextMessage[]): Promise
   }
 
   const payload: unknown = await response.json();
+  const model = extractModel(payload, config.model);
   const content = extractContent(payload);
   if (!content) {
     throw new Error("The AI provider returned an empty response.");
@@ -187,7 +198,7 @@ export async function generateAiTurn(context: DirectorContextMessage[]): Promise
   return {
     reply: cleanReply(planSource.reply, plan.title),
     plan,
-    source: "baseten",
-    model: config.model,
+    source: config.id,
+    model,
   };
 }

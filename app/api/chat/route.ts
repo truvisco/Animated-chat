@@ -106,7 +106,7 @@ export async function POST(request: Request) {
 
     const response: ChatPostResponse = {
       ...created,
-      director: getDirectorStatus(),
+      director: getDirectorStatus(turn.source, turn.model),
       ...(turn.notice ? { notice: turn.notice } : {}),
     };
 

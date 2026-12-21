@@ -205,11 +205,13 @@ export async function getRoomSnapshot(roomId: string = ROOM_ID): Promise<ChatSna
   const validAnimationIds = new Set(animations.map((animation) => animation.id));
   const messages = messageResult.rows.map((row) => mapMessageRow(row, validAnimationIds));
 
+  const latestAnimation = animations[animations.length - 1];
+
   return {
     room: { id: roomId, name: ROOM_NAME },
     messages,
     animations,
-    director: getDirectorStatus(),
+    director: getDirectorStatus(latestAnimation?.source, latestAnimation?.model),
   };
 }
 
